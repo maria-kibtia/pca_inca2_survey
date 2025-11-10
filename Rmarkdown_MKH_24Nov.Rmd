@@ -1,0 +1,577 @@
+---
+title: "Multidimensional analysis using inca-2 survey data"
+author: "mkh, my, snm"
+date: "`r Sys.Date()`"
+output:
+  word_document: default
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(ggplot2)
+library(tidyverse)
+library(gtsummary)
+library(knitr)
+library(Gmisc)
+library(FactoMineR)
+library(factoextra)
+library(explor)
+library(cluster)
+library(TraMineR)
+library(corrplot)
+library(tidyr)
+library(nnet)
+library(sjPlot)
+library(clValid)
+library(broom)
+library(ggplot2)
+```
+
+# **→ Download database and documentation**.
+
+```{r}
+inca = read.csv("inca2_survey.csv", header = T,sep = ",",na.strings = "NA")
+```
+# **→ Explore the data using the R Software (descriptive analysis, including graphs if useful).**
+
+#### *Recode and rename all the qualitative variables into Factors*
+```{r}
+inca$diet <- factor(inca$diet, levels = c(0, 1), labels = c("no", "yes"))
+
+inca$disease <- factor(inca$disease, levels = c(0, 1), labels = c("no", "yes"))
+
+inca$season <- factor(inca$season, levels = c(1, 2, 3, 4), labels = c("winter", "spring", "summer", "autumn"))
+
+inca$smoking_status <- factor(inca$smoking_status, levels = c(1, 2, 3, 4, 9), labels = c("yes daily", "yes occasionally", "no former smoker", "no never smoked", "don't want to answer"))
+
+inca$age_categories <- factor(inca$age_categories, levels = c(1, 2, 3), labels = c("18-34y.o", "35-54y.o", "55-79y.o"))
+
+inca$ipaqnx <- factor(inca$ipaqnx, levels = c(1, 2), labels = c("normal", "sedentary"))
+
+names(inca)[names(inca) == "ipaqnx"] <- "phys_act"
+
+inca$bmiclass <- factor(inca$bmiclass, levels = c(1, 2, 3, 4), labels = c("normal", "under-weight", "overweight", "obese"))
+
+inca$supplements <- factor(inca$supplements, levels = c(0, 1), labels = c("no", "yes"))
+
+inca$education <- factor(inca$education, levels = c(1, 2, 3), labels = c("primary school", "secondary school", "university degree"))
+
+inca$household_4c <- factor(inca$household_4c, levels = c(1, 2, 3, 4), labels = c("single", "single with children", "couple no children", "couple with children"))
+
+names(inca)[names(inca) == "household_4c"] <- "household"
+
+inca$income <- factor(inca$income, levels = c(1, 2, 3, 4), labels = c("< 990€", "990-1599", "1600-2499", "≥2500"))
+
+```
+
+##### *Rename the food consumption quantitative variables*
+```{r}
+# Mapping between old and new variable names: using a single Code
+
+name_mapping <- c(
+  "food_gp_1s" = "Bread",
+  "food_gp_2s" = "Cereals",
+  "food_gp_3s" = "Pasta",
+  "food_gp_4s" = "Rice_Wheat",
+  "food_gp_5s" = "Other_Cereals",
+  "food_gp_6s" = "Croissant_Pastries",
+  "food_gp_7s" = "Biscuits_Bars",
+  "food_gp_8s" = "Pastries_Cakes",
+  "food_gp_9s" = "Milk",
+  "food_gp_10s" = "Dairy_Products",
+  "food_gp_11s" = "Cheese",
+  "food_gp_12s" = "Eggs",
+  "food_gp_13s" = "Butter",
+  "food_gp_14s" = "Oil",
+  "food_gp_15s" = "Margarines",
+  "food_gp_16s" = "Other_Fats",
+  "food_gp_17s" = "Meats",
+  "food_gp_18s" = "Poultry_Games",
+  "food_gp_19s" = "Offals",
+  "food_gp_20s" = "Meat_Products",
+  "food_gp_21s" = "Fish",
+  "food_gp_22s" = "Shellfish_Mollusks",
+  "food_gp_23s" = "Vegetables",
+  "food_gp_24s" = "Potatoes",
+  "food_gp_25s" = "Legumes",
+  "food_gp_26s" = "Fruits",
+  "food_gp_27s" = "Dried_Fruits_Nuts_Seeds",
+  "food_gp_28s" = "IceCream_IcedDesserts",
+  "food_gp_29s" = "Chocolate",
+  "food_gp_30s" = "Sugars_Confectionery",
+  "food_gp_31s" = "Waters",
+  "food_gp_32s" = "Non_Alcoholic_Beverages",
+  "food_gp_33s" = "Alcoholic_Beverages",
+  "food_gp_34s" = "Coffee",
+  "food_gp_35s" = "Other_HotDrinks",
+  "food_gp_36s" = "Pizzas_SaltyPastries",
+  "food_gp_37s" = "Sandwiches_Hamburgers",
+  "food_gp_38s" = "Soups",
+  "food_gp_39s" = "Mixed_Dishes",
+  "food_gp_41s" = "Cream_Desserts",
+  "food_gp_42s" = "Mashed_CookedFruits",
+  "food_gp_43s" = "Condiments_Sauces")
+
+# Loop to rename variables
+for (old_name in names(inca)) {
+  if (old_name %in% names(name_mapping)) {
+    new_name <- name_mapping[old_name]
+    names(inca)[names(inca) == old_name] <- new_name }}
+
+# change all integers to numeric
+inca[, 9:50] <- sapply(inca[, 9:50], as.numeric)
+```
+
+#### *Descriptive analysis*
+
+# 1.1 Univariate graphs and tables
+# Age Variable
+```{r}
+table(inca$age_categories,useNA ="ifany")
+class(inca$age_categories)# Factor
+
+sum(is.na(inca$age_categories))# No NAs
+round(prop.table(table(inca$age_categories))*100, 2)# from total participants we have 26% young and 43% adults and 30% old
+```
+```{r, Plotting age}
+#Plotting age for visualization
+
+ggplot(inca, aes(x = age_categories, fill = age_categories)) +
+  geom_bar() +
+  labs(title = "Age Distribution", x = "Age Categories", y = "Count") +
+  scale_fill_manual(values = c( "cadetblue1", "lightslateblue","hotpink1")) +
+  theme_minimal()
+```
+
+# Education Level Variable
+```{r, Education Level}
+table(inca$education,useNA ="ifany")
+
+class(inca$education)# Factor
+
+sum(is.na(inca$education))# 6 NAs
+
+round(prop.table(table(inca$education))*100, 2)# from total participants we have 12.8% with primary degree and 57% with secondary degree and 30% with university degree
+```
+```{r, Plot education}
+
+ggplot(inca %>% filter(!is.na(education)), aes(x = education, fill = education)) +
+  geom_bar() +
+  labs(title = "Education Levels Distribution", x = "Education Degrees", y = "Count") +
+  scale_fill_manual(values = c("orchid", "wheat", "darkseagreen4")) +
+  theme_minimal()
+```
+
+# Chronic Disease or Disability Variable
+```{r, Chronic Disease or Disability}
+table(inca$disease,useNA ="ifany")# 1713 No, 911 Yes
+class(inca$disease)# Factor
+sum(is.na(inca$disease))# No NAs
+round(prop.table(table(inca$disease))*100, 2)# from total participants we have 65.3% with no chronic or disability and 34.7% have
+```
+```{r, Plot: Chronic Disease or Disability}
+#Plot for visualization
+ggplot(inca, aes(x = disease, fill = disease)) +
+  geom_bar() +
+  labs(title = "Chronic Disease or Disability Distribution", x = "Chronic Disease or Disability", y = "Count") +
+  scale_fill_manual(values = c( "yellow2", "red3")) +
+  theme_minimal()
+```
+
+# BMI Variable
+```{r, BMI}
+inca$bmiclass <- relevel(inca$bmiclass, ref = "under-weight")
+
+ggplot(inca, aes(x = bmiclass, fill = bmiclass)) +
+  geom_bar() +
+  labs(title = "BMI Distribution", x = "BMI categories", y = "Count") +
+  scale_fill_manual(values = c( "yellow2", "orchid", "wheat", "darkseagreen4")) +
+  theme_minimal()
+```
+
+# 2. PCA on all data
+# 2.1 Description of the quantitative variables
+```{r}
+# 1 way
+quantitative_variables <- data.frame(inca[,c(9:50)])
+apply(quantitative_variables,2, mean)
+apply(quantitative_variables,2, sd)
+```
+```{r}
+# 2nd way
+numeric_variables <- inca %>% select_if(is.numeric)
+
+summary_table <- inca %>% summarise(across(all_of(names(numeric_variables)), list(mean = mean, median = median, sd = sd)))
+
+summary_table_vertical <- summary_table %>%
+  pivot_longer(cols = everything(), 
+               names_to = c(".value", "Statistic"),
+               names_pattern = "(.+)_(.+)")
+
+summary_table_vertical
+```
+
+# 2.2 Description of qualitative variables
+```{r}
+qualitative_variables <- sapply(inca, is.factor)
+
+summary_table2 <- inca %>%
+  select(names(inca)[qualitative_variables]) %>%
+  tbl_summary() %>% as_gt()
+
+summary_table2
+```
+
+# 2.3 Running PCA
+```{r, PCA, warning=FALSE}
+res.pca= PCA(inca, scale.unit =T, ncp=14, quali.sup=c(1:8,51:53), graph =F)
+```
+
+# 2.4 Screeplot: choosing components according to the bend of inertia
+```{r, Screeplot}
+fviz_eig(res.pca, addlabels = TRUE)  ## The inertia is spread among many variables from the first 10 principal components showed here.
+```
+
+# 2.5 Table of eigenvalues
+```{r, Table of eigenvalues}
+res.pca$eig  # To keep 50% of the cumulative variance(%), we choose the first 14 components to proceed with clustering.
+```
+```{r}
+eigenvalue <-data.frame(round(res.pca$eig[,1],2)) 
+sum.eig <- apply(eigenvalue, 2, sum)
+sum.eig  # 42, which is essentially the no. of active variables
+```
+
+# 2.6 Plot the graph of individuals
+```{r, Plot-1. graph of individuals, warning=FALSE}
+fviz_pca_ind(res.pca)
+
+fviz_pca_ind(res.pca,
+             geom.ind = "point", 
+             col.ind = inca$bmiclass,#point not number of individuals 
+             palette = c("#00AFBB", "#E7B800", "orchid", "wheat"),
+             legend.title = "chronic disease status",
+             addEllipses = T, # Concentration ellipses
+             title="Graphic of individuals following a diatary pattern",axes = c(1, 2))
+```
+
+# 2.7 Contribution of variable´s Plot
+```{r, Contribution of variable´s Plot}
+fviz_pca_var(res.pca, col.var = "contrib",
+             gradient.cols = c("#40e0d0", "#ff8c00", "#ff0080"),
+             repel = TRUE,# avoid text overlapping 
+             title="Correlation circle by contributions") 
+```
+Most of the variables are to the right of dimension 1, meaning dimension 1 is explaining the frequency of eating in general.
+
+# 2.8 Plotting coordinates of dimensions
+```{r, corrplot of coordiantes}
+corrplot(res.pca$var$coord, is.corr=FALSE)
+```
+
+# 2.8 Plotting contribution of each variable in the dimensions
+```{r, Corrplot of contribution of variables}
+corrplot(res.pca$var$contrib, is.corr=FALSE)
+```
+
+# 2.9 Checking quality of 
+```{r}
+corrplot(res.pca$var$cos2, is.corr=FALSE)
+```
+
+## ** 3. Cluster Analysis **
+# 3.1 Clustering on the raw data
+```{r, clus}
+inca.clus = inca[,9:50]
+```
+
+# 3.1 Standardizing the data
+```{r, Standardizing}
+inca.st = scale(inca.clus,center=T,scale=T)
+```
+
+# 3.2 Generating a distance matrix (R), based on which the participants will be aggregated
+```{r, dist}
+inca.d = dist(inca.st)
+```
+
+# 3.3 Performing the HAC on the distance matrix, with the Ward criterion
+```{r, hierarchical clustering}
+inca.hac = hclust(inca.d,method="ward.D2")
+```
+
+# 3.4 Display the dendogram (plot) and numerical outputs and chosing the number of cluster to interpret
+```{r, dendogram}
+plot(inca.hac)
+```
+
+we cut the data into 3 clusters
+```{r, cutting clusters into 3}
+class <- cutree(inca.hac,k=3)
+```
+ 
+Binding the new variable to the data set
+```{r, cbind}
+clust1data <- cbind(inca, class)
+
+tbl_summary(clust1data,by= class)
+```
+Since there is only 17 participants in one group (very low compared to the other clusters), we prefer to do the clustering on principle components from PCA.
+
+# 3.5 Performing a HAC on principal components 
+```{r, HCPC}
+res.pca.hcpc<-HCPC(res.pca, nb.clust=3, consol=T, min=2,max=10, graph=T)  # 3 clusters of participants
+```
+
+# 3.6 description of our variables
+```{r}
+res.pca.hcpc$desc.var$quanti  # from the v-test: cluster1= demonstrates a tendency to consume items such as Sandwiches/Hamburgers, Croissants/Pastries, Mixed Dishes, Pizzas, and Salty Pastries.
+# Cluster2 predominantly shows a preference for Alcoholic Beverages, Bread, Meats and Meat Products, Coffee, Sugars/Confectionery, Butter, Shellfish/Mollusks, Potatoes, and Condiments/Sauces. 
+# third cluster: basket of healthy eaters consists of: Vegetables, Fruits (fresh, dried, cooked and mashed), Milk, Cheese and other DairyProducts,
+```
+
+# 3.7 Combining clusters as a column/variable into the dataset
+```{r}
+clusters=res.pca.hcpc$data.clust %>% select(clust)
+
+clust2data = cbind.data.frame(inca,clusters)
+```
+
+# 3.8 Summary table by 3 clusters
+```{r}
+clust2data %>%
+  tbl_summary(
+    by = clust,
+    statistic = list(
+      all_continuous() ~ "{mean} ({sd})",
+      all_categorical() ~ "{n} / {N} ({p}%)"
+    ),
+    digits = all_continuous() ~ 2,
+    missing_text = "(Missing)",
+    type = list(Other_Cereals = "continuous", Eggs = "continuous",Offals="continuous",Legumes="continuous",Pizzas_SaltyPastries="continuous")
+  )
+```
+
+```{r}
+df1 <- clust2data[, c(1:2, 4:8, 51:52, 54)]
+names(df1)
+```
+
+## 4. KMeans clustering
+# 4.1 Use standardized data and apply the kmeans function on this data and define at 6 the number of clusters chosen a priori
+```{r}
+inca_k <- kmeans(inca.d, centers = 6, nstart = 10) # 6 clusters, 10 interations for more stable clusters
+
+## class for each indiv.
+# inca_k$cluster
+
+## within sum of squares = variability in cluster = want to minimise
+# inca_k$tot.withinss
+
+## between SS = varibility between cluster = maximise it
+# inca_k$betweenss
+```
+
+# 4.2 Use the best number of clusters by using the fviz_nbclust function and plot the clusters results on PCA map using fviz_cluster
+```{r, warning=FALSE}
+## the standardised data keeps a distance matrix. This tried 1-10 clusters. And the lowest value is 2. So 1 or 2 clusters will be the best.
+# fviz_nbclust(inca.st, kmeans, method = "gap_stat")
+```
+```{r}
+fviz_nbclust(inca.st, kmeans, method = "wss") + 
+  geom_vline(xintercept = 2, linetype = 2) # elbow between 1 & 2
+```
+```{r}
+fviz_nbclust(inca.st, kmeans, method = "silhouette") + 
+  geom_vline(xintercept = 2, linetype = 2)
+```
+2 clusters are suggested by the K-means clustering.
+```{r}
+inca_k2 <- kmeans(inca.d, centers = 2, nstart = 10)
+```
+
+```{r}
+fviz_cluster(inca_k2, data = inca.clus,
+             ellipse.type = "convex",
+             palette = "rickandmorty",
+             ggtheme = theme_minimal()
+)  # from the cluster plot, the 2 clusters have significant overlap and imposing on the variables plot it seems that the cluster 1 represents the people who did not eat enough vs. the cluster 2 with a mixed varied diet.
+```
+
+# 4.3 Checking the stability measures and validity of the type of algorithm to choose and the number of clusters to choose
+```{r}
+# Stability measures
+clmethods <- c("hierarchical","kmeans","pam")
+```
+```{r, echo=FALSE}
+# stab <- clValid(inca.clus, nClust = 2:10, clMethods = clmethods, validation = "stability")
+# optimalScores(stab)  # 2 clusters with HCA and 9 clusters with K-means algorithm
+```
+
+# 4.4 K-means clustering using 9 clusters
+```{r}
+inca_k3 <- kmeans(inca.d, centers = 9, nstart = 10) # 2 clusters, 10 interations for more stable clusters
+
+## class for each indiv.
+# inca_k$cluster
+
+## within sum of squares = variability in cluster = want to minimise
+# inca_k$tot.withinss
+## between SS = varibility between cluster = maximise it
+# inca_k$betweenss
+```
+
+# 4.5.1 creating a column cluster
+```{r}
+inca.kmeans <- data.frame(inca.clus, clusterkmeans = inca_k3$cluster)
+```
+
+# 4.5.2 Displaying the results of kmeans on the PCA plot using factoextra. Each observations are colored according to their assigned cluster.
+```{r}
+fviz_cluster(inca_k3, data = inca.clus,
+             ellipse.type = "convex",
+             palette = "rickandmorty",
+             ggtheme = theme_minimal()
+)
+```
+
+# 4.5.3 Crating a data.frame with 9 clusters by k-means
+```{r}
+df2 <- df1 [, 1:9] 
+df2$cluster <- inca.kmeans$clusterkmeans
+```
+```{r}
+df2 %>% tbl_summary(by = bmiclass, percent = "row") %>% 
+  add_p()
+```
+```{r}
+chisq.test(df2$bmiclass, df2$cluster)
+```
+```{r}
+df2$cluster <- factor(df2$cluster)
+df2$cluster <- relevel(df2$cluster, ref = "8")
+df2$bmiclass <- relevel(df2$bmiclass, ref = "normal")
+```
+
+# 4.6 modeling with k=9 clusters
+```{r, model1 with 9 clusters}
+model1 <- multinom(bmiclass ~ ., data = df2)
+```
+```{r}
+tbl_regression(model1,exponentiate = T) # significant results only in obese category in all 9 clusters.
+```
+Since 9 clusters are hard to interprete, we choose to work with 3 clusters from the hierarchical agglomerative clustering (using df1 dataset, hcpc: 3 clusters)
+
+## 5. *Bivariate analysis*
+# 5.1 Bivariate analysis between outcome and clusters
+```{r, chi square value between outcome and exposure}
+chisq.test(df1$bmiclass, df1$clust) #highly significant
+```
+
+# 5.2 Bivariate plots
+```{r, plot age distribution in 3 clusters}
+ggplot(df1, aes(x = age_categories, fill = age_categories, missing = "no")) + 
+  geom_bar(position = "dodge") + 
+  facet_wrap(~ clust) + 
+  labs(x = "Age Categories", y = "Count", 
+       title = "Figure-1. Age distribution in three clusters")
+```
+
+```{r, plot bmi distribution in 3 clusters}
+ggplot(df1, aes(x = bmiclass, fill = bmiclass, missing = "no")) + 
+  geom_bar(position = "dodge") + 
+  facet_wrap(~ clust) + 
+  labs(x = "BMI Categories", y = "Count", 
+       title = "Figure-2. Distribution of BMI categories in three clusters")
+```
+
+```{r, plot smoking status distribution in 3 clusters}
+ggplot(df1, aes(x = smoking_status, fill = smoking_status, missing = "no")) + 
+  geom_bar(position = "dodge") + 
+  facet_wrap(~ clust) + 
+  labs(x = "Smoking status", y = "Count", 
+       title = "Figure-3. Distribution of smoking status in three clusters")
+```
+
+```{r, plot income by age categories in bmi classes}
+ggplot(df1, aes(x = age_categories, fill = income, missing = "no")) + 
+  geom_bar(position = "dodge") + 
+  facet_wrap(~ bmiclass) + 
+  labs(x = "Age Categories", y = "Count of BMI categories", 
+       title = "Figure-4. Income by age categories in four different BMI groups")
+```
+```{r, plot disease status by bmi categories in 3 clusters}
+ggplot(df1, aes(x = disease, fill = bmiclass, missing = "no")) + 
+  geom_bar(position = "dodge") + 
+  facet_wrap(~ clust) + 
+  labs(x = "Disease and disability status", y = "Count of participants in clusters", 
+       title = "Figure-5. Disease status by bmi categories in different clusters")
+```
+
+# 5.3 Bivariate table
+```{r}
+df1$clust <- relevel(df1$clust, ref = "3")   # setting reference level to healthy eaters
+df1$bmiclass <- relevel(df1$bmiclass, ref = "normal")
+```
+```{r, bivariate analysis, warning=FALSE}
+df1 %>% tbl_summary(by = bmiclass, percent = "row", missing = "no") %>% 
+  add_p() %>% 
+  bold_labels() %>% 
+  modify_caption("Table-3. Bivariate analysis of BMI categories with other covariates")
+
+```
+All the variables are significant in bivariate analysis using chi square test.
+
+## 6. Multinomial regression modeling
+# 6.1 Building the full model using all the variables to predict BMI classes
+```{r, model}
+model2 <- multinom(bmiclass ~ ., data = df1)
+```
+
+# 6.2 Table of adjusted odds ratio from the model
+```{r}
+tbl_regression(model2,exponentiate = T) %>% 
+  bold_labels() %>% 
+  modify_caption("Table-4. Multinomial regression analysis of BMI categories with other covariates")
+```
+
+# 6.3 Printing only the significant results
+```{r, Print the significant results}
+reg.res <- tidy(model2, exponentiate = TRUE)
+
+significant_results <- reg.res %>% 
+  filter(p.value < 0.05)
+print(significant_results)
+```
+
+# 6.4 Plotting the coefficients as a vertical forest plot
+```{r, plot regression model ORs}
+ggplot(reg.res, aes(y = term, x = estimate, color = y.level)) +
+  geom_point(position = position_dodge(width = 0.5), size = 2) +
+  geom_errorbar(
+    aes(ymin = estimate - 1.96 * std.error, ymax = estimate + 1.96 * std.error),
+    position = position_dodge(width = 0.5),
+    width = 0.25
+  ) +
+  geom_text(
+    data = significant_results,
+    aes(label = ifelse(p.value < 0.05, sprintf("* %.2f", estimate), "")),
+    position = position_dodge(width = 0.5),
+    hjust = -0.5
+  ) +
+  labs(title = "Figure-6. Adjusted Odds Ratios for Multinomial Logistic Regression") +
+  theme_minimal() +
+  theme(axis.text.y = element_text(hjust = 0))
+
+```
+
+# 6.5 Plotting the ORs
+```{r}
+plot_model(model2)
+```
+
+
